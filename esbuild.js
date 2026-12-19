@@ -194,7 +194,7 @@ const peggyPrecompilePlugin = {
                             .replace(/const grammars\s*=\s*String\.raw`[\s\S]*?`;/, '')
                             .replace(
                                 getParserRegex,
-                                `let parser;
+                                `
 export default function getParser() {
     if (!parser) {
         parser = (function() {
