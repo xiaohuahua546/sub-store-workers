@@ -162,7 +162,7 @@ const peggyPrecompilePlugin = {
 
                 const source = fs.readFileSync(args.path, 'utf8');
 
-                // \u63d0\u53d6\u6587\u6cd5\u5b57\u7b26\u4e32
+                // 提取文法字符串
                 const grammarMatch = source.match(
                     /const grammars\s*=\s*String\.raw`([\s\S]*?)`;/,
                 );
@@ -183,8 +183,38 @@ const peggyPrecompilePlugin = {
                         format: 'commonjs',
                     });
 
-                    // 构建替代模块
-                    const contents = `
+                    // 只替换 export default function getParser(...) { ... } 部分，保留其他 export
+                    const getParserRegex = /export\s+default\s+function\s+\w*\s*\([^)]*\)\s*\{[\s\S]*?\n\}/;
+                    let contents;
+
+                    if (getParserRegex.test(source)) {
+                        // 移除原有的 const grammars = String.raw`...`; 和 peggy import
+                        contents = source
+                            .replace(/import\s+.*from\s+['"]peggy['"];?\s*/g, '')
+                            .replace(/const grammars\s*=\s*String\.raw`[\s\S]*?`;/, '')
+                            .replace(
+                                getParserRegex,
+                                `let parser;
+export default function getParser() {
+    if (!parser) {
+        parser = (function() {
+            var module = { exports: {} };
+            var exports = module.exports;
+            ${parserSource}
+            return module.exports;
+        })();
+    }
+    return parser;
+}`,
+                            );
+                    } else {
+                        // 回退：把原文件中除 grammars 和 default export 外的 export 语句尽量保留
+                        const extraExports = source
+                            .split('\n')
+                            .filter((line) => line.startsWith('export ') && !line.startsWith('export default'))
+                            .join('\n');
+
+                        contents = `
 let parser;
 export default function getParser() {
     if (!parser) {
@@ -197,7 +227,10 @@ export default function getParser() {
     }
     return parser;
 }
+${extraExports}
 `;
+                    }
+
                     console.log(
                         `[peggy-precompile] Pre-compiled: ${path.basename(args.path)}`,
                     );
@@ -212,7 +245,6 @@ export default function getParser() {
         );
     },
 };
-
 /** 插件：Node 模块存根 */
 const nodeStubPlugin = {
     name: 'node-stub',
